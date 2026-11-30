@@ -263,4 +263,33 @@ t('endurance: solo series usa R; r se toma como R', () => {
   assert.deepEqual([q[1].run.series, q[1].run.reps, q[1].run.restRep, q[1].run.restSet], [2, 3, 60, 180]);
 });
 
+t('sin flecha: espacio, guion o dos puntos', () => {
+  const q = parsePlan(`Ana
+Sentadilla 4x6x60
+Press banca - 3x8x40
+Goblet: 3x8 @21 kg
+A HBDL 4x12x50
+Cuádriceps 45” 3x1x20
+Pallof 3-2-1 @10”
+Bala 6 tiros @4 kg marca
+Vallas – 3x4x5 r1' R3'
+Trote suave 10'
+Remo en anillas 3x8
+Press-banca 2x5x30
+4x2x200 ritmo 35'' r30'' R1'`, { athletes: ['Ana'] });
+  const it = q.athletes[0].days[0].blocks[0].items;
+  assert.deepEqual(it.map((i) => i.name), ['Sentadilla', 'Press banca', 'Goblet', 'HBDL', 'Cuádriceps', 'Pallof 3-2-1', 'Bala', 'Vallas', 'Trote suave', 'Remo en anillas', 'Press-banca', '4×2×200 m']);
+  assert.equal(it[0].kg, 60); assert.equal(it[1].kg, 40); assert.equal(it[2].kg, 21);
+  assert.equal(it[3].circuit, 'A'); assert.equal(it[4].holdSec, 45); assert.equal(it[4].kg, 20);
+  assert.equal(it[5].holdSec, 10); assert.equal(it[6].qty, 6); assert.equal(it[6].marca, true);
+  assert.equal(it[7].jumpsPerRep, 5); assert.equal(it[8].durationSec, 600);
+  assert.equal(q.warnings.filter((w) => !w.kind).length, 0);
+});
+
+t('la línea del atleta y los bloques no se confunden', () => {
+  const q = parsePlan('Ana\nCalentamiento\nMovilidad 10\'\nPrincipal\nSentadilla 4x6x60\n💡 Prioridad: técnica\nLuis\nArranque 3x3x20', { athletes: ['Ana', 'Luis'] });
+  assert.deepEqual(q.athletes.map((a) => a.name), ['Ana', 'Luis']);
+  assert.deepEqual(q.athletes[0].days[0].blocks.map((b) => b.name), ['Calentamiento', 'Principal']);
+});
+
 console.log(`\n${ok} pruebas pasaron`);

@@ -240,6 +240,18 @@ export function throwsByKg(it) {
   return out;
 }
 
+// Separa "nombre" y "formato" con o sin flecha: "Sentadilla 4x6x60", "Sentadilla - 4x6x60", "Sentadilla: 4x6x60", "Sentadilla → 4x6x60".
+const FORMAT_START = /(\d+\s*[x×]\s*\d+|@\s*\d|\d+\s*(?:tiros|lanzamientos|saltos|rebotes|contactos)\b|\d+(?:[.,]\d+)?\s*(?:'|min\b))/i;
+export function splitExercise(line) {
+  const am = line.match(/^(.*?)\s*(?:→|->|=>)\s*(.*)$/);
+  if (am && am[1].trim()) return [am[1], am[2]];
+  const m = line.match(FORMAT_START);
+  if (!m || m.index === 0) return null;
+  const left = line.slice(0, m.index).replace(/[\s\-–—:>]+$/, '').trim();
+  if (!left) return null;
+  return [left, line.slice(m.index)];
+}
+
 // ---------- tipo ----------
 
 function guessType(item, library) {
@@ -358,8 +370,8 @@ export function parsePlan(text, opts = {}) {
     if (run) {
       item = { name: (run.series > 1 ? run.series + '×' : '') + (run.reps > 1 ? run.reps + '×' : '') + run.meters + ' m', circuit: null, run };
     } else {
-      const am = line.match(/^(.*?)\s*(?:→|->)\s*(.*)$/);
-      if (am) item = parseArrow(am[1], am[2]);
+      const sp = splitExercise(line);
+      if (sp) item = parseArrow(sp[0], sp[1]);
     }
 
     // En calentamiento y vuelta a la calma, una línea sin números es una tarea para marcar (ej. "ABC de carrera").

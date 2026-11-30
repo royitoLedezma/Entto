@@ -34,12 +34,13 @@ La app queda en `https://royitoledezma.github.io/entto/`.
 | Qué | Cómo se escribe | Ejemplo |
 | --- | --- | --- |
 | Atleta | una línea con su nombre | `Jhon` |
-| Gym | Ejercicio → series x repeticiones x peso (o pesos por serie con -) | `Sentadilla → 4x6x60` · `Arranque → 3x3x15-18-20` |
-| Isométricos | Ejercicio → series x repeticiones x tiempo” | `Pallof → 3x3x6”` |
+| Separar nombre y formato | espacio, guion o flecha | `Sentadilla 4x6x60` · `Sentadilla - 4x6x60` |
+| Gym | Ejercicio series x repeticiones x peso (o pesos por serie con -) | `Sentadilla 4x6x60` · `Arranque 3x3x15-18-20` |
+| Isométricos | Ejercicio series x repeticiones x tiempo” | `Pallof 3x3x6”` |
 | Carreras | series x repeticiones x distancia ritmo XX'' r micropausa R macropausa | `4x2x200 ritmo 35'' r30'' R1'` |
 | Endurance | series x distancia a velocidad R · o series x repeticiones x distancia r R | `3x1000 a 4min/km R2'` · `2x3x1000 a 19km/h r1' R3'` |
-| Lanzamientos | Ejercicio → series x repeticiones x peso (o pesos) r R | `Bala → 3x6x4 r30'' R2'` · `Martillo → 3x6x5-4-3` |
-| Saltos | Ejercicio → series x repeticiones x saltos r R | `Vallas → 3x4x5 r1' R3'` |
-| Extras | circuito (misma letra), por lado (e), marca, a full, parciales, por tiempo, día, prioridad | `A Press banca → 3x8x40` · `Subida cajón → 3x4ex20` · `Bala → 3x6x4 marca` · `6x30 a full` · `600 a 1:30 [2 a 28.5 · 4 a 59]` · `Trote → 1x10'` · `LUNES` · `💡 Prioridad: …` |
+| Lanzamientos | Ejercicio series x repeticiones x peso (o pesos) r R | `Bala 3x6x4 r30'' R2'` · `Martillo 3x6x5-4-3` |
+| Saltos | Ejercicio series x repeticiones x saltos r R | `Vallas 3x4x5 r1' R3'` |
+| Extras | circuito (misma letra), por lado (e), marca, a full, parciales, por tiempo, día, prioridad | `A Press banca 3x8x40` · `Subida cajón 3x4ex20` · `Bala 3x6x4 marca` · `6x30 a full` · `600 a 1:30 [2 a 28.5 · 4 a 59]` · `Trote 1x10'` · `LUNES` · `💡 Prioridad: …` |
 
 La micropausa (r) va entre repeticiones y la macropausa (R) entre series.
