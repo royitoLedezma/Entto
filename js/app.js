@@ -1,5 +1,5 @@
 // Entrada: decide si se abre la app del atleta (enlace con #a=código) o la del entrenador.
-export const VERSION = '13';
+export const VERSION = '14';
 const root = document.getElementById('app');
 globalThis.__ENTTO_VERSION = VERSION;
 

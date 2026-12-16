@@ -42,7 +42,7 @@ const C = {
   pm: mondayOf(addDays(new Date(), [0, 6].includes(new Date().getDay()) ? 2 : 0)), text: '', targetDate: ymd(new Date()), parsed: null, mapping: {}, types: {},
   gridAid: null, grid: {}, editing: null, editText: '',
   // revisar
-  ra: null, rm: mondayOf(new Date()), rDays: {}, rLogs: {}, rTests: {}, newTest: { name: '', unit: 'kg' }, newRes: {},
+  ra: null, rm: mondayOf(new Date()), rDays: {}, rLogs: {}, rTests: {}, newTest: { name: '', unit: 'kg' }, newRes: {}, imp: null,
   rtab: 'revisar', prog: null, pv: 'semana', pmode: 'rel', poff: 0, psel: {}, ploading: false,
   // excel
   microMode: 'todo', printDone: false,
@@ -230,7 +230,7 @@ async function publishWeek() {
 
 // ---------- revisar ----------
 async function openReview(aid) {
-  C.ra = aid; C.tab = 'revisar'; C.rtab = 'revisar'; C.prog = null; draw();
+  C.ra = aid; C.tab = 'revisar'; C.rtab = 'revisar'; C.prog = null; C.imp = null; draw();
   await loadReview(); draw();
 }
 async function loadReview() {
@@ -275,6 +275,47 @@ async function addResult(key) {
   if (!t.initial) { upd.initial = rec; upd.history = []; }
   await F.updateDoc(P.test(uid(), C.ra, key), upd);
   C.newRes[key] = ''; await loadReview(); draw(); toast('Resultado guardado.');
+}
+
+// ---------- importar historial (archivo preparado desde Chronos) ----------
+async function pickImport(file) {
+  if (!file) return;
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { data = null; }
+  if (!data || data.format !== 'entto-import' || !data.days) { C.imp = null; toast('Ese archivo no es un historial para importar.'); return; }
+  const dates = Object.keys(data.days).sort();
+  C.imp = { data, file: file.name, from: dates[0], to: dates[dates.length - 1], nDays: dates.length, nLogs: Object.keys(data.logs || {}).length, nTests: Object.keys(data.tests || {}).length, done: null };
+  draw();
+}
+async function runImport() {
+  const I = C.imp; if (!I || I.busy) return;
+  const a = C.athletes.find((x) => x.id === C.ra);
+  if (!confirm('¿Importar el historial de ' + I.data.athlete + ' en la ficha de ' + a.name + '? Los días que ya tienen algo en Entto no se tocan.')) return;
+  I.busy = true; draw();
+  try {
+    const aid = C.ra, d = I.data;
+    const [days, logs, ts] = await Promise.all([rangeDocs(P.days(uid(), aid), I.from, I.to), rangeDocs(P.logs(uid(), aid), I.from, I.to), getDocs(P.tests(uid(), aid))]);
+    const haveTests = new Set(); ts.forEach((t) => haveTests.add(t.id));
+    const ops = []; const res = { days: 0, logs: 0, tests: 0, ex: 0, skipped: [] };
+    Object.entries(d.exercises || {}).forEach(([k, e]) => { if (!C.exercises[k]) { ops.push([P.exercise(uid(), k), e]); res.ex++; } });
+    Object.entries(d.days).forEach(([date, day]) => {
+      if (days[date] || logs[date]) { res.skipped.push(date); return; }
+      ops.push([P.day(uid(), aid, date), day]); res.days++;
+      if (d.logs && d.logs[date]) { ops.push([P.log(uid(), aid, date), d.logs[date]]); res.logs++; }
+    });
+    Object.entries(d.tests || {}).forEach(([k, t]) => { if (!haveTests.has(k)) { ops.push([P.test(uid(), aid, k), t]); res.tests++; } });
+    if (d.macro && d.macro.length) ops.push([P.athlete(uid(), aid), { chronosMacro: d.macro }, true]);
+    for (let i = 0; i < ops.length; i += 400) {
+      const b = writeBatch(fs);
+      ops.slice(i, i + 400).forEach(([ref, data, merge]) => (merge ? b.set(ref, JSON.parse(JSON.stringify(data)), { merge: true }) : b.set(ref, JSON.parse(JSON.stringify(data)))));
+      await b.commit();
+    }
+    I.done = res; I.busy = false;
+    await loadBase(); C.rm = mondayOf(parseYmd(I.from)); await loadReview(); draw();
+    toast('Historial importado: ' + res.days + ' días.');
+  } catch (e) {
+    console.error(e); I.busy = false; draw(); toast('No se pudo importar: ' + (e.message || e));
+  }
 }
 
 // ---------- Excel ----------
@@ -560,7 +601,22 @@ function reviewView() {
       <div class="row wrap-row"><input class="inp grow" placeholder="Nombre del test (ej. Sentadilla, 30 m, CMJ)" aria-label="Nombre del test" .value=${live(C.newTest.name)} @input=${(e) => { C.newTest.name = e.target.value; }}>
         <select class="inp" aria-label="Unidad" @change=${(e) => { C.newTest.unit = e.target.value; }}>${['kg', 's', 'm', 'cm'].map((u) => html`<option ?selected=${C.newTest.unit === u}>${u}</option>`)}</select>
         <button class="btn main" @click=${addTest}>Agregar test</button></div>
-    </div>`;
+    </div>
+    ${importCard(a)}`;
+}
+
+function importCard(a) {
+  const I = C.imp;
+  return html`<div class="card">
+    <h2>Importar historial</h2>
+    <p class="muted small">Para traer entrenamientos de otra app (por ejemplo Chronos) con un archivo preparado. Solo agrega: los días que ya tienen algo en Entto no se tocan.</p>
+    <input type="file" accept=".json,application/json" aria-label="Archivo de historial" @change=${(e) => pickImport(e.target.files[0])}>
+    ${I ? html`<div class="pad-t">
+      <p><b>${I.data.source || I.file}</b>: ${I.nDays} días del ${niceDate(I.from)} al ${niceDate(I.to)}, ${I.nLogs} con registro, ${I.nTests} tests.</p>
+      ${I.done ? html`<p class="rv-ok">Listo: ${I.done.days} días, ${I.done.logs} registros, ${I.done.tests} tests y ${I.done.ex} ejercicios nuevos en tu lista.${I.done.skipped.length ? ' Saltados porque ya tenían datos: ' + I.done.skipped.map(niceDate).join(', ') + '.' : ''}</p>`
+        : html`<button class="btn main" ?disabled=${I.busy} @click=${runImport}>${I.busy ? 'Importando…' : 'Importar en la ficha de ' + a.name}</button>`}
+    </div>` : nothing}
+  </div>`;
 }
 
 function adminView() {

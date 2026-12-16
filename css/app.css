@@ -185,3 +185,4 @@ code{background:#EFEFEB;padding:1px 4px;border-radius:4px}
 .guide summary{cursor:pointer;font-weight:600;color:var(--acc);font-size:14px;padding:4px 0}
 .guide .tbl td{font-size:13px}
 .sep{border-top:1px solid var(--line);margin:6px 0}
+.pad-t { padding-top: 10px; }
