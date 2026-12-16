@@ -186,3 +186,17 @@ code{background:#EFEFEB;padding:1px 4px;border-radius:4px}
 .guide .tbl td{font-size:13px}
 .sep{border-top:1px solid var(--line);margin:6px 0}
 .pad-t { padding-top: 10px; }
+.dbars{display:flex;flex-direction:column;gap:6px}
+.dbar{display:grid;grid-template-columns:minmax(120px,1.3fr) 2fr 84px;align-items:center;gap:10px;font-size:13px}
+.dbar-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dbar-track{position:relative;height:14px;background:#F2F2EE;border-radius:4px}
+.dbar-mid{position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#898781}
+.dbar-f{position:absolute;top:2px;bottom:2px;border-radius:4px;background:#8A8F99}
+.dbar-f.good{background:var(--ok)}.dbar-f.bad{background:var(--acc)}
+.dbar-v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.gtable{width:100%;border-collapse:collapse;font-size:13px}
+.gtable th,.gtable td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.gtable th:first-child,.gtable td:first-child{text-align:left}
+.gtable th{color:var(--muted);font-weight:600;font-size:12px}
+.tscroll{overflow-x:auto}
+.gsel{height:36px;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:#fff;max-width:100%}

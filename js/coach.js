@@ -8,7 +8,8 @@ import {
 import { parsePlan, planText, metricsOf, resolveX3 } from './parser.js';
 import { assignIds, groupItems, modSummary, dayMetrics, detailRows, intensityText, testKey, TYPES, GROUPS } from './model.js';
 import { dayStats, buildSeries, wellnessAlert, modsSummary, bestMarks, testSeries, METRICS } from './stats.js';
-import { barChart, stackChart, lineChart, legend, BLUE, GHOST, SEQ } from './charts.js';
+import { barChart, stackChart, lineChart, legend, BLUE, GHOST, SEQ, multiLineChart, macroChart, divergingBars, PERIOD_COLORS, LINE_COLORS } from './charts.js';
+import { buildGraphs } from './graphs.js';
 
 const TAGS = { gym: 'Gym', run: 'Carrera', iso: 'Isom.', throw: 'Lanz.', jump: 'Salto', note: 'Nota' };
 const ST = { hecho: '✓ Hecho', mod: '✎ Modificado', no: '✕ No lo hizo' };
@@ -43,7 +44,7 @@ const C = {
   gridAid: null, grid: {}, editing: null, editText: '',
   // revisar
   ra: null, rm: mondayOf(new Date()), rDays: {}, rLogs: {}, rTests: {}, newTest: { name: '', unit: 'kg' }, newRes: {}, imp: null,
-  rtab: 'revisar', prog: null, pv: 'semana', pmode: 'rel', poff: 0, psel: {}, ploading: false,
+  rtab: 'revisar', prog: null, gr: null, gloading: false, gsel: {}, gex: null, pv: 'semana', pmode: 'rel', poff: 0, psel: {}, ploading: false,
   // excel
   microMode: 'todo', printDone: false,
   exFrom: ymd(addDays(mondayOf(new Date()), -49)), exTo: ymd(addDays(mondayOf(new Date()), 6)),
@@ -230,7 +231,7 @@ async function publishWeek() {
 
 // ---------- revisar ----------
 async function openReview(aid) {
-  C.ra = aid; C.tab = 'revisar'; C.rtab = 'revisar'; C.prog = null; C.imp = null; draw();
+  C.ra = aid; C.tab = 'revisar'; C.rtab = 'revisar'; C.prog = null; C.gr = null; C.gsel = {}; C.gex = null; C.imp = null; draw();
   await loadReview(); draw();
 }
 async function loadReview() {
@@ -311,7 +312,7 @@ async function runImport() {
       await b.commit();
     }
     I.done = res; I.busy = false;
-    await loadBase(); C.rm = mondayOf(parseYmd(I.from)); await loadReview(); draw();
+    await loadBase(); C.prog = null; C.gr = null; C.rm = mondayOf(parseYmd(I.from)); await loadReview(); draw();
     toast('Historial importado: ' + res.days + ' días.');
   } catch (e) {
     console.error(e); I.busy = false; draw(); toast('No se pudo importar: ' + (e.message || e));
@@ -558,8 +559,9 @@ function reviewView() {
   const head = html`
     <button class="link" @click=${() => { C.tab = 'atletas'; draw(); }}>‹ Atletas</button>
     <h2 class="big">${a.name} <span class="muted small">${a.group || ''}</span></h2>
-    <div class="seg2 narrowseg">${[['revisar', 'Revisar'], ['progreso', 'Progreso']].map(([k, l]) => html`<button class=${C.rtab === k ? 'on' : ''} @click=${() => { C.rtab = k; if (k === 'progreso' && !C.prog) loadProgress(); draw(); }}>${l}</button>`)}</div>`;
+    <div class="seg2 narrowseg">${[['revisar', 'Revisar'], ['progreso', 'Progreso'], ['graficos', 'Gráficos']].map(([k, l]) => html`<button class=${C.rtab === k ? 'on' : ''} @click=${() => { C.rtab = k; if (k === 'progreso' && !C.prog) loadProgress(); if (k === 'graficos' && !C.gr) loadGraphs(); draw(); }}>${l}</button>`)}</div>`;
   if (C.rtab === 'progreso') return html`${head}${progressView()}`;
+  if (C.rtab === 'graficos') return html`${head}${graphsView(a)}`;
   return html`${head}
     <div class="weeknav"><button class="icon" aria-label="Semana anterior" @click=${() => setRm(-1)}>‹</button><h2>Semana del ${niceDate(dates[0])}</h2><button class="icon" aria-label="Semana siguiente" @click=${() => setRm(1)}>›</button></div>
     <div class="review">${dates.map((d, i) => {
@@ -749,6 +751,149 @@ function progressView() {
         ${pts.length > 1 ? lineChart({ labels: pts.map((p) => niceDate(p.date)), values: pts.map((p) => p.value), fmt: (v) => f1(v), label: 'Progreso de ' + t.name }) : html`<p class="muted small">Un solo resultado por ahora.</p>`}
       </div>`)}</div>` : html`<p class="muted small">Sin tests cargados. Se cargan en Revisar → Tests.</p>`}
       ${marks.length ? html`<span class="tag">MEJORES MARCAS ANOTADAS</span><ul>${marks.map((m) => html`<li class="it"><span class="it-name grow">${m.name}</span><span>${f1(m.value)}</span><span class="muted small">${niceDate(m.date)}</span>${m.delta ? html`<span class="rv-ok">+${f1(m.delta)}</span>` : nothing}</li>`)}</ul>` : nothing}
+    </div>`;
+}
+
+
+// ---------- gráficos (toda la historia) ----------
+async function loadGraphs() {
+  C.gloading = true; draw();
+  try {
+    const today = new Date();
+    const from = (today.getFullYear() - 4) + '-01-01', to = ymd(addDays(today, 30));
+    const [days, logs, ts] = await Promise.all([rangeDocs(P.days(uid(), C.ra), from, to), rangeDocs(P.logs(uid(), C.ra), from, to), getDocs(P.tests(uid(), C.ra))]);
+    const tests = {}; ts.forEach((x) => { tests[x.id] = x.data(); });
+    const a = C.athletes.find((x) => x.id === C.ra) || {};
+    C.gr = { aid: C.ra, data: buildGraphs(days, logs, tests, a.chronosMacro || [], today) };
+  } catch (e) { console.error(e); C.gr = { aid: C.ra, data: null, error: e.message || String(e) }; }
+  C.gloading = false; draw();
+}
+
+function gpick(key) { return (i) => { if (C.gsel[key] !== i) { C.gsel = Object.assign({}, C.gsel, { [key]: i }); draw(); } }; }
+const MICRO_AB = { Ordinario: 'O', Choque: 'Ch', Recuperación: 'R', Aproximación: 'A', Competitivo: 'C' };
+const fsig = (v) => (v > 0 ? '+' : '') + f1(v) + ' %';
+const f2 = (v) => (v == null ? '—' : (Math.round(v * 100) / 100).toString().replace('.', ','));
+const funitT = (u, v) => (u === 's' ? (v >= 60 ? Math.floor(v / 60) + ':' + String((v % 60).toFixed(2)).padStart(5, '0').replace('.', ',') : f2(v) + ' s') : f2(v) + ' ' + u);
+
+function graphsView(a) {
+  if (C.gloading || !C.gr) return html`<p class="muted">Armando los gráficos…</p>`;
+  const g = C.gr.data;
+  if (!g) return html`<div class="card"><p class="muted">${C.gr.error ? 'No se pudieron cargar los datos: ' + C.gr.error : 'Todavía no hay entrenamientos para graficar.'}</p></div>`;
+  const W = g.weeks, labels = W.map((w) => w.label), s = (k) => C.gsel[k];
+  const todayYmd = ymd(new Date());
+  const wTag = (w) => 'Semana del ' + niceDate(w.from) + (w.to >= todayYmd && w.from <= todayYmd ? ' (en curso)' : w.from > todayYmd ? ' (por venir)' : '');
+  const has = (k) => W.some((w) => w.plan[k] > 0 || w.done[k] > 0);
+  const T = g.totals;
+
+  // progresión por ejercicio
+  const ex = g.exList.find((x) => x.name === C.gex) || g.exList[0];
+  const exPts = ex ? ex.pts : [];
+  // tiros
+  const kgName = (k) => (k === 's/p' ? 'Sin peso anotado' : k.replace('.', ',') + ' kg');
+  const thrNames = g.thrNames.slice(0, 4);
+  const periodsUsed = [...new Set(W.map((w) => w.macro && w.macro.period).filter(Boolean))];
+
+  return html`
+    <div class="card">
+      <h2>Resumen de todo lo registrado</h2>
+      <p class="muted small">Del ${niceDate(T.from)} al ${niceDate(T.to)}. Incluye lo traído de Chronos.</p>
+      <div class="kpis">
+        <div class="kpi"><span class="kpi-l">Sesiones</span><span class="kpi-v">${T.logged} / ${T.sessions}</span></div>
+        <div class="kpi"><span class="kpi-l">% cumplido</span><span class="kpi-v">${T.pct != null ? T.pct + ' %' : '—'}</span></div>
+        ${T.ton ? html`<div class="kpi"><span class="kpi-l">Toneladas</span><span class="kpi-v">${f1(T.ton)} t</span></div>` : nothing}
+        ${T.thr ? html`<div class="kpi"><span class="kpi-l">Tiros</span><span class="kpi-v">${f0(T.thr)}</span></div>` : nothing}
+        ${T.con ? html`<div class="kpi"><span class="kpi-l">Contactos</span><span class="kpi-v">${f0(T.con)}</span></div>` : nothing}
+        ${T.met ? html`<div class="kpi"><span class="kpi-l">Metros</span><span class="kpi-v">${f0(T.met)} m</span></div>` : nothing}
+      </div>
+    </div>
+
+    ${g.hasMacro ? html`<div class="card">
+      <h2>Macro: carga planificada vs. realizada</h2>
+      <p class="muted small">Las dos líneas están en la misma escala: 100 % = su semana promedio. La franja de arriba es el período; la letra, el micro (O ordinario · Ch choque · R recuperación · A aproximación · C competitivo).</p>
+      ${legend(periodsUsed.map((p) => [PERIOD_COLORS[p] || '#D8D7D1', p]).concat([['#8A8F99', 'Carga realizada'], ['#16181D', 'Carga planificada (1–5 del macro)']]))}
+      ${macroChart({ labels, bars: W.map((w) => w.relDone), planned: W.map((w) => w.loadIdx), periods: W.map((w) => w.macro && w.macro.period), micros: W.map((w) => w.macro && MICRO_AB[w.macro.micro]), onPick: gpick('macro'), sel: s('macro'), label: 'Carga planificada y realizada por semana' })}
+      <div class="detail-line">${s('macro') != null ? (() => { const w = W[s('macro')], m = w.macro || {}; return wTag(w) + ': ' + [m.period, m.meso, m.micro].filter(Boolean).join(' · ') + (m.load ? ' · carga ' + m.load + '/5 (' + Math.round(w.loadIdx) + ' %)' : '') + ' · realizada ' + (w.relDone != null ? Math.round(w.relDone) + ' %' : '—') + (m.objective ? ' · ' + m.objective : ''); })() : 'Toca una semana para ver el detalle.'}</div>
+    </div>` : nothing}
+
+    <div class="card">
+      <h2>Cumplimiento por semana</h2>
+      ${legend([[SEQ[0], 'Hecho'], [SEQ[1], 'Modificado'], [SEQ[2], 'No lo hizo'], [SEQ[3], 'Sin registro']])}
+      ${stackChart({ labels, stacks: [['hecho'], ['mod'], ['no'], ['nada']].map(([k]) => ({ name: k, values: W.map((w) => w.st[k]) })), fmt: f0, onPick: gpick('cump'), sel: s('cump'), label: 'Ejercicios hechos, modificados y no hechos por semana' })}
+      <div class="detail-line">${s('cump') != null ? (() => { const w = W[s('cump')]; return wTag(w) + ': ' + w.st.hecho + ' hechos · ' + w.st.mod + ' modificados · ' + w.st.no + ' no hechos · ' + w.st.nada + ' sin registro' + (w.pct != null ? ' → ' + w.pct + ' % cumplido' : ''); })() : 'Toca una barra.'}</div>
+    </div>
+
+    <div class="grid2">${METRICS.filter((m) => has(m.key)).map((m) => html`<div class="card">
+      <h2>${m.name} por semana</h2>${legend([[GHOST, 'Planificado'], [BLUE, 'Hecho']])}
+      ${barChart({ labels, ghost: W.map((w) => w.plan[m.key]), values: W.map((w) => (w.logged ? w.done[m.key] : null)), fmt: funit(m.key), onPick: gpick('v' + m.key), sel: s('v' + m.key), label: m.name + ' por semana' })}
+      <div class="detail-line">${s('v' + m.key) != null ? wTag(W[s('v' + m.key)]) + ': planificado ' + funit(m.key)(W[s('v' + m.key)].plan[m.key]) + ' · hecho ' + funit(m.key)(W[s('v' + m.key)].done[m.key]) : 'Promedio por semana: ' + funit(m.key)(g.mean[m.key]) + '.'}</div>
+    </div>`)}</div>
+
+    ${ex ? html`<div class="card">
+      <div class="row between wrap-row"><h2>Progresión por ejercicio</h2>
+        <select class="gsel" aria-label="Ejercicio" @change=${(e) => { C.gex = e.target.value; C.gsel = Object.assign({}, C.gsel, { ex: null, rm: null }); draw(); }}>${g.exList.map((x) => html`<option ?selected=${x === ex} value=${x.name}>${x.name} (${x.n})</option>`)}</select></div>
+      ${legend([[BLUE, 'Kilos que usó (serie más pesada)'], ['', 'Kilos planificados', true]])}
+      ${multiLineChart({ labels: exPts.map((p) => niceDate(p.date)), series: [{ name: 'Plan', values: exPts.map((p) => p.planKg), color: '#898781', dashed: true }, { name: 'Hecho', values: exPts.map((p) => p.doneKg), color: BLUE }], fmt: (v) => f1(v) + ' kg', onPick: gpick('ex'), sel: s('ex'), label: 'Kilos de ' + ex.name })}
+      <div class="detail-line">${s('ex') != null && exPts[s('ex')] ? (() => { const p = exPts[s('ex')]; return niceDate(p.date) + ': plan ' + (p.plan || '—') + ' · usó hasta ' + (p.doneKg != null ? f1(p.doneKg) + ' kg' : '—') + (p.vol ? ' · volumen ' + f0(p.vol) + ' kg' : '') + (p.status === 'no' ? ' · no lo hizo' : ''); })() : 'Toca un punto.'}</div>
+      ${ex.has1rm ? html`<h2 class="pad-t">1RM estimado (Wathan, aprox.)</h2>
+        ${lineChart({ labels: exPts.map((p) => niceDate(p.date)), values: exPts.map((p) => p.rm), fmt: (v) => f1(v) + ' kg', onPick: gpick('rm'), sel: s('rm'), label: '1RM estimado de ' + ex.name })}
+        <p class="muted small">Calculado de la mejor serie del día (${/arranque|cargada|clean/i.test(ex.name) ? 'solo series de 5 repeticiones o menos' : 'series de 10 repeticiones o menos'}). Es una tendencia, no un test.</p>` : nothing}
+      <div class="tscroll"><table class="gtable"><thead><tr><th>Ejercicio</th><th>Sesiones</th><th>Primera</th><th>Última</th><th>Máximo</th><th>Usó vs. plan</th></tr></thead>
+        <tbody>${g.exList.map((x) => html`<tr><td>${x.name}</td><td>${x.n}</td><td>${f1(x.firstKg)} kg</td><td>${f1(x.lastKg)} kg</td><td>${f1(x.maxKg)} kg</td><td class=${x.diffPct > 2 ? 'rv-ok' : x.diffPct < -2 ? 'rv-mod' : ''}>${x.diffPct != null ? fsig(x.diffPct) : '—'}</td></tr>`)}</tbody></table></div>
+      <p class="muted small">“Usó vs. plan”: en promedio, cuánto más (+) o menos (−) peso usó del que le diste.</p>
+    </div>` : nothing}
+
+    ${has('thr') ? html`<div class="grid2">
+      <div class="card"><h2>Tiros por implemento</h2>
+        ${legend(g.kgKeys.slice(0, 5).map((k, i) => [SEQ[i % SEQ.length], kgName(k)]))}
+        ${stackChart({ labels, stacks: g.kgKeys.slice(0, 5).map((k) => ({ name: k, values: W.map((w) => w.thrByKg[k] || 0) })), fmt: f0, onPick: gpick('kg'), sel: s('kg'), label: 'Tiros por peso de implemento' })}
+        <div class="detail-line">${s('kg') != null ? wTag(W[s('kg')]) + ': ' + g.kgKeys.map((k) => kgName(k) + ' ' + (W[s('kg')].thrByKg[k] || 0)).join(' · ') : 'Toca una barra.'}</div></div>
+      <div class="card"><h2>Tiros por tipo de trabajo</h2>
+        ${legend(thrNames.map((k, i) => [SEQ[i % SEQ.length], k]))}
+        ${stackChart({ labels, stacks: thrNames.map((k) => ({ name: k, values: W.map((w) => w.thrByName[k] || 0) })), fmt: f0, onPick: gpick('tn'), sel: s('tn'), label: 'Tiros por tipo de trabajo' })}
+        <div class="detail-line">${s('tn') != null ? wTag(W[s('tn')]) + ': ' + thrNames.map((k) => k + ' ' + (W[s('tn')].thrByName[k] || 0)).join(' · ') : 'Toca una barra.'}</div></div>
+    </div>` : nothing}
+
+    <div class="card">
+      <h2>Qué trabaja cada día de la semana</h2>
+      <p class="muted small">Total hecho en toda la historia, por día. Sirve para ver la estructura de la semana.</p>
+      <div class="grid2">${METRICS.filter((m) => g.weekday.some((d) => d[m.key] > 0)).map((m) => html`<div><b class="small">${m.name}</b>
+        ${barChart({ labels: g.weekday.map((d) => d.name), values: g.weekday.map((d) => d[m.key] || null), fmt: funit(m.key), onPick: gpick('wd' + m.key), sel: s('wd' + m.key), label: m.name + ' por día de la semana' })}
+        <div class="detail-line">${s('wd' + m.key) != null ? (() => { const d = g.weekday[s('wd' + m.key)]; return d.name + ': ' + funit(m.key)(d[m.key]) + ' en ' + d.sessions + ' sesiones' + (d.sessions ? ' (' + funit(m.key)(d[m.key] / d.sessions) + ' por sesión)' : ''); })() : 'Toca una barra.'}</div></div>`)}</div>
+    </div>
+
+    ${g.hasChronos ? html`<div class="grid2">
+      <div class="card"><h2>Cómo llega y cómo termina</h2>
+        <p class="muted small">Promedio semanal, de 1 a 5. Viene de Chronos.</p>
+        ${legend([[LINE_COLORS[0], 'Ánimo al llegar'], [LINE_COLORS[1], 'Energía'], [LINE_COLORS[2], 'Ánimo al terminar']])}
+        ${multiLineChart({ labels, series: [['animoAvg', 0], ['energiaAvg', 1], ['animoFinalAvg', 2]].map(([k, i]) => ({ name: k, values: W.map((w) => w[k]), color: LINE_COLORS[i] })), min: 1, max: 5, fmt: f1, onPick: gpick('an'), sel: s('an'), label: 'Ánimo y energía por semana' })}
+        <div class="detail-line">${s('an') != null ? wTag(W[s('an')]) + ': llega ' + f1(W[s('an')].animoAvg) + ' · energía ' + f1(W[s('an')].energiaAvg) + ' · termina ' + f1(W[s('an')].animoFinalAvg) : 'Toca un punto.'}</div></div>
+      <div class="card"><h2>Esfuerzo percibido (RPE)</h2>
+        <p class="muted small">Promedio de la semana, de 0 a 10. Viene de Chronos.</p>
+        ${barChart({ labels, values: W.map((w) => w.rpeAvg), max: 10, fmt: f1, onPick: gpick('rpe'), sel: s('rpe'), label: 'RPE promedio por semana' })}
+        <div class="detail-line">${s('rpe') != null ? wTag(W[s('rpe')]) + ': RPE promedio ' + f1(W[s('rpe')].rpeAvg) + ' en ' + W[s('rpe')].rpe.length + ' sesiones (suma ' + f0(W[s('rpe')].rpeSum) + ')' : 'Toca una barra.'}</div></div>
+    </div>` : nothing}
+
+    ${g.hasWell ? html`<div class="card"><h2>Bienestar en Entto</h2>
+      ${legend([[LINE_COLORS[0], 'Cómo durmió (1–5)'], [LINE_COLORS[1], 'Cómo se siente (1–5)']])}
+      ${multiLineChart({ labels, series: [{ values: W.map((w) => w.sleepAvg), color: LINE_COLORS[0] }, { values: W.map((w) => w.feelAvg), color: LINE_COLORS[1] }], min: 1, max: 5, fmt: f1, onPick: gpick('we'), sel: s('we'), label: 'Bienestar por semana' })}
+      <div class="detail-line">${s('we') != null ? wTag(W[s('we')]) + ': sueño ' + f1(W[s('we')].sleepAvg) + ' · ' + f1(W[s('we')].hoursAvg) + ' h · se siente ' + f1(W[s('we')].feelAvg) : 'Toca un punto.'}</div></div>` : nothing}
+
+    ${g.testRows.length ? html`<div class="card">
+      <h2>Tests: del inicial al actual</h2>
+      <p class="muted small">Cambio en %. Verde = mejoró (en tiempos, bajar es mejorar); naranja = empeoró.</p>
+      ${divergingBars(g.testRows.filter((r) => !r.same).map((r) => ({ name: r.name, value: r.pct, good: r.better, text: funitT(r.unit, r.initial.value) + ' → ' + funitT(r.unit, r.current.value) })), fsig)}
+      <div class="tscroll"><table class="gtable"><thead><tr><th>Test</th><th>Inicial</th><th>Intermedios</th><th>Actual</th><th>Cambio</th></tr></thead>
+        <tbody>${g.testRows.map((r) => html`<tr><td>${r.name}</td><td>${funitT(r.unit, r.initial.value)} <span class="muted">${niceDate(r.initial.date)}</span></td><td>${r.history.length ? r.history.map((h) => funitT(r.unit, h.value)).join(' · ') : '—'}</td><td>${r.same ? '—' : html`${funitT(r.unit, r.current.value)} <span class="muted">${niceDate(r.current.date)}</span>`}</td><td class=${r.better > 0 ? 'rv-ok' : r.better < 0 ? 'rv-mod' : ''}>${r.same ? 'un solo test' : fsig(r.pct)}</td></tr>`)}</tbody></table></div>
+    </div>` : nothing}
+
+    ${Object.entries(g.runs).filter(([, v]) => v.length > 1).map(([k, v]) => html`<div class="card"><h2>Tiempos en ${k}</h2>
+      ${legend([[BLUE, 'Promedio de la sesión'], [LINE_COLORS[1], 'Mejor tiempo']])}
+      ${multiLineChart({ labels: v.map((p) => niceDate(p.date)), series: [{ values: v.map((p) => p.avg), color: BLUE }, { values: v.map((p) => p.best), color: LINE_COLORS[1] }], fmt: (x) => funitT('s', x), label: 'Tiempos en ' + k })}</div>`)}
+
+    <div class="card">
+      <h2>Tabla por semana</h2>
+      <div class="tscroll"><table class="gtable"><thead><tr><th>Semana</th>${g.hasMacro ? html`<th>Período · micro</th><th>Carga plan</th>` : nothing}<th>Sesiones</th><th>% cumplido</th>${METRICS.filter((m) => has(m.key)).map((m) => html`<th>${m.name}</th>`)}${g.hasChronos ? html`<th>RPE</th>` : nothing}</tr></thead>
+        <tbody>${W.map((w) => html`<tr><td>${niceDate(w.from)}</td>${g.hasMacro ? html`<td>${w.macro ? (w.macro.period || '').replace('Preparatorio ', 'Prep. ') + ' · ' + (w.macro.micro || '') : '—'}</td><td>${w.macro && w.macro.load ? w.macro.load + '/5' : '—'}</td>` : nothing}<td>${w.logged}/${w.sessions}</td><td>${w.pct != null ? w.pct + ' %' : '—'}</td>${METRICS.filter((m) => has(m.key)).map((m) => html`<td>${funit(m.key)(w.done[m.key])}</td>`)}${g.hasChronos ? html`<td>${w.rpeAvg != null ? f1(w.rpeAvg) : '—'}</td>` : nothing}</tr>`)}</tbody></table></div>
     </div>`;
 }
 
