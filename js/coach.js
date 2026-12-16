@@ -297,10 +297,13 @@ async function runImport() {
     const aid = C.ra, d = I.data;
     const [days, logs, ts] = await Promise.all([rangeDocs(P.days(uid(), aid), I.from, I.to), rangeDocs(P.logs(uid(), aid), I.from, I.to), getDocs(P.tests(uid(), aid))]);
     const haveTests = new Set(); ts.forEach((t) => haveTests.add(t.id));
-    const ops = []; const res = { days: 0, logs: 0, tests: 0, ex: 0, skipped: [] };
+    const ops = []; const res = { days: 0, updated: 0, logs: 0, tests: 0, ex: 0, skipped: [] };
     Object.entries(d.exercises || {}).forEach(([k, e]) => { if (!C.exercises[k]) { ops.push([P.exercise(uid(), k), e]); res.ex++; } });
     Object.entries(d.days).forEach(([date, day]) => {
-      if (days[date] || logs[date]) { res.skipped.push(date); return; }
+      // un día que vino de una importación anterior y nadie tocó (ni el entrenador ni el atleta) se reemplaza
+      const untouched = days[date] && days[date].source === 'chronos' && (!logs[date] || logs[date].by === 'chronos');
+      if ((days[date] || logs[date]) && !untouched) { res.skipped.push(date); return; }
+      if (untouched) res.updated++;
       ops.push([P.day(uid(), aid, date), day]); res.days++;
       if (d.logs && d.logs[date]) { ops.push([P.log(uid(), aid, date), d.logs[date]]); res.logs++; }
     });
@@ -611,11 +614,11 @@ function importCard(a) {
   const I = C.imp;
   return html`<div class="card">
     <h2>Importar historial</h2>
-    <p class="muted small">Para traer entrenamientos de otra app (por ejemplo Chronos) con un archivo preparado. Solo agrega: los días que ya tienen algo en Entto no se tocan.</p>
+    <p class="muted small">Para traer entrenamientos de otra app (por ejemplo Chronos) con un archivo preparado. Solo agrega: los días que ya tienen algo en Entto no se tocan, salvo los que vinieron de una importación anterior y nadie cambió.</p>
     <input type="file" accept=".json,application/json" aria-label="Archivo de historial" @change=${(e) => pickImport(e.target.files[0])}>
     ${I ? html`<div class="pad-t">
       <p><b>${I.data.source || I.file}</b>: ${I.nDays} días del ${niceDate(I.from)} al ${niceDate(I.to)}, ${I.nLogs} con registro, ${I.nTests} tests.</p>
-      ${I.done ? html`<p class="rv-ok">Listo: ${I.done.days} días, ${I.done.logs} registros, ${I.done.tests} tests y ${I.done.ex} ejercicios nuevos en tu lista.${I.done.skipped.length ? ' Saltados porque ya tenían datos: ' + I.done.skipped.map(niceDate).join(', ') + '.' : ''}</p>`
+      ${I.done ? html`<p class="rv-ok">Listo: ${I.done.days} días${I.done.updated ? ' (' + I.done.updated + ' actualizados de una importación anterior)' : ''}, ${I.done.logs} registros, ${I.done.tests} tests y ${I.done.ex} ejercicios nuevos en tu lista.${I.done.skipped.length ? ' Saltados porque ya tenían datos: ' + I.done.skipped.map(niceDate).join(', ') + '.' : ''}</p>`
         : html`<button class="btn main" ?disabled=${I.busy} @click=${runImport}>${I.busy ? 'Importando…' : 'Importar en la ficha de ' + a.name}</button>`}
     </div>` : nothing}
   </div>`;
